@@ -1,0 +1,15 @@
+{
+  "name": "GlicoTrack Pro — DM1",
+  "short_name": "GlicoTrack",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b1f2a",
+  "theme_color": "#0b1f2a",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/2966/2966327.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

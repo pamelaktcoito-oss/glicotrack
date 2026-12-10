@@ -1,0 +1,1571 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GlicoTrack Pro — Controle DM1 Sincronizado</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f4f7f9; color: #0f172a; }
+    .tab-active { background-color: #ffffff; color: #0f172a; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08); font-weight: 700; }
+    .tab-inactive { color: #cbd5e1; font-weight: 500; }
+    .tab-inactive:hover { color: #ffffff; background-color: rgba(255,255,255,0.08); }
+    .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04); }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff; }
+      .card { box-shadow: none; border: 1px solid #cbd5e1; break-inside: avoid; }
+      #print-header { display: block !important; }
+    }
+  </style>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0b1f2a" />
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+    }
+  </script>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <header class="bg-[#0b1f2a] text-white px-4 md:px-8 pt-4 pb-5 shadow-md no-print">
+    <div class="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="flex items-start sm:items-center gap-3.5">
+        <div class="w-11 h-11 rounded-xl bg-teal-500/20 border border-teal-400/40 flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6 text-teal-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3.25c-3.8 4.8-6.5 8.1-6.5 11.45a6.5 6.5 0 0013 0c0-3.35-2.7-6.65-6.5-11.45z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl font-extrabold tracking-tight">GlicoTrack <span class="text-teal-400">Pro</span></h1>
+            <span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/30">Diabetes Tipo 1</span>
+            <span id="sync-status-badge" onclick="switchTab('config')" class="cursor-pointer text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 flex items-center gap-1.5" title="Clique para configurar o link do Google Sheets">
+              <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+              <span id="sync-status-text">Modo Local (Configurar Nuvem)</span>
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 mt-1">
+            Paciente: <strong id="hdr-patient" class="text-white">Felipe Orlando Malagoni</strong> &bull; Médica: <span id="hdr-doctor">Dra. Marina Lanciotti Campanini</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button type="button" id="btn-manual-sync" onclick="syncFromCloud(true)" class="hidden text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white px-3 py-2 rounded-xl transition flex items-center gap-1.5 shadow-sm">
+          <svg id="sync-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          Sincronizar Agora
+        </button>
+
+        <div class="bg-[#132d3c] border border-slate-700/80 rounded-xl px-3.5 py-2 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span class="text-slate-300">Último Exame (<span id="hdr-exam-date">28/11/2026</span>):</span>
+            <span id="hdr-exam-a1c" class="bg-rose-500 text-white font-bold px-2 py-0.5 rounded text-[11px]">A1C: 9,6%</span>
+          </div>
+          <div class="mt-1 text-slate-300">
+            Glicemia Média Estimada: <strong id="hdr-exam-eag" class="text-white">228,8 mg/dL</strong>
+            <button type="button" onclick="switchTab('exams')" class="text-teal-300 hover:underline ml-1.5 font-medium">Ver linha do tempo &rarr;</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <nav class="max-w-7xl mx-auto mt-5 flex flex-wrap gap-2">
+      <button type="button" id="tab-btn-dashboard" onclick="switchTab('dashboard')" class="tab-active px-4 py-2.5 rounded-xl text-xs sm:text-sm transition flex items-center gap-2">
+        <span>📊</span> 1. Painel & Registro Diário (DM1)
+      </button>
+      <button type="button" id="tab-btn-history" onclick="switchTab('history')" class="tab-inactive px-4 py-2.5 rounded-xl text-xs sm:text-sm transition flex items-center gap-2">
+        <span>📋</span> 2. Histórico Completo & Relatório
+      </button>
+      <button type="button" id="tab-btn-exams" onclick="switchTab('exams')" class="tab-inactive px-4 py-2.5 rounded-xl text-xs sm:text-sm transition flex items-center gap-2">
+        <span>🧪</span> 3. Linha do Tempo de Exames
+        <span id="exam-count-badge" class="bg-teal-500 text-white text-[11px] font-bold px-1.5 py-0.2 rounded-full">1</span>
+      </button>
+      <button type="button" id="tab-btn-config" onclick="switchTab('config')" class="tab-inactive px-4 py-2.5 rounded-xl text-xs sm:text-sm transition flex items-center gap-2">
+        <span>☁️</span> 4. Nuvem Compartilhada & Metas DM1
+      </button>
+    </nav>
+  </header>
+
+  <div id="print-header" class="hidden p-6 border-b-2 border-slate-800 mb-4">
+    <h1 class="text-2xl font-bold text-slate-900">Relatório de Acompanhamento Glicêmico & Laboratorial — DM1</h1>
+    <p class="text-sm text-slate-700 mt-1">
+      <strong>Paciente:</strong> <span id="print-patient">Felipe Orlando Malagoni</span> &bull;
+      <strong>Médica Responsável:</strong> <span id="print-doctor">Dra. Marina Lanciotti Campanini</span> &bull;
+      <strong>Emitido em:</strong> <span id="print-date"></span>
+    </p>
+  </div>
+
+  <main class="max-w-7xl w-full mx-auto px-4 md:px-8 py-6 flex-1">
+
+    <section id="view-dashboard" class="space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="card p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Média Glicêmica Atual</span>
+            <div class="flex gap-1 bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
+              <button type="button" onclick="setKpiDays(7)" id="kpi-7d" class="px-2 py-0.5 rounded-md bg-white shadow-sm text-slate-800">7d</button>
+              <button type="button" onclick="setKpiDays(14)" id="kpi-14d" class="px-2 py-0.5 rounded-md text-slate-500">14d</button>
+              <button type="button" onclick="setKpiDays(30)" id="kpi-30d" class="px-2 py-0.5 rounded-md text-slate-500">30d</button>
+            </div>
+          </div>
+          <div class="my-3 flex items-baseline gap-1.5">
+            <span id="kpi-avg-glucose" class="text-3xl font-extrabold text-slate-900">--</span>
+            <span class="text-xs font-medium text-slate-500">mg/dL</span>
+          </div>
+          <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+            <span class="text-slate-500">Último exame: <strong id="kpi-exam-ref">228,8</strong></span>
+            <span id="kpi-avg-diff" class="font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">Sem medições</span>
+          </div>
+        </div>
+
+        <div class="card p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">GMI / A1C Estimada</span>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-700">Meta &lt; 7,0%</span>
+          </div>
+          <div class="my-3 flex items-baseline gap-1.5">
+            <span id="kpi-gmi" class="text-3xl font-extrabold text-slate-900">--%</span>
+            <span class="text-xs font-medium text-slate-500">atual no app</span>
+          </div>
+          <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
+            <span class="text-slate-500">Lab (<span id="kpi-lab-short-date">28/11</span>): <strong id="kpi-lab-a1c" class="text-rose-600">9,6%</strong></span>
+            <span id="kpi-gmi-diff" class="font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">--</span>
+          </div>
+        </div>
+
+        <div class="card p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tempo no Alvo (TIR)</span>
+            <span id="kpi-target-range" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">70–180 mg/dL</span>
+          </div>
+          <div class="my-3 flex items-baseline gap-2">
+            <span id="kpi-tir" class="text-3xl font-extrabold text-emerald-600">--%</span>
+            <span id="kpi-tir-count" class="text-xs text-slate-500">(0 medições)</span>
+          </div>
+          <div class="pt-2 border-t border-slate-100">
+            <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden flex">
+              <div id="bar-hypo" class="bg-amber-400 h-full" style="width: 0%"></div>
+              <div id="bar-inrange" class="bg-emerald-500 h-full" style="width: 0%"></div>
+              <div id="bar-hyper" class="bg-rose-500 h-full" style="width: 0%"></div>
+            </div>
+            <div class="flex justify-between text-[11px] font-medium mt-1.5">
+              <span id="txt-hypo" class="text-amber-600">Hipo: 0%</span>
+              <span id="txt-hyper" class="text-rose-600">Hiper: 0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Insulina Diária Média</span>
+            <span id="kpi-today-insulin" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">Hoje: 0 UI</span>
+          </div>
+          <div class="my-3 flex items-baseline gap-1.5">
+            <span id="kpi-avg-insulin" class="text-3xl font-extrabold text-slate-900">0</span>
+            <span class="text-xs font-medium text-slate-500">UI / dia</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px] font-semibold pt-2 border-t border-slate-100">
+            <span id="kpi-basal-split" class="px-2 py-0.5 rounded bg-slate-100 text-slate-700">Basal: 0 UI</span>
+            <span id="kpi-bolus-split" class="px-2 py-0.5 rounded bg-sky-50 text-sky-700">Rápida: 0 UI</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 card p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Lançamento Diário DM1</h2>
+              <p class="text-xs text-slate-500">Glicemia capilar, basal, bolus e rodízio</p>
+            </div>
+            <button type="button" onclick="setNowDateTime()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-teal-50 text-teal-700 hover:bg-teal-100 transition">
+              Agora
+            </button>
+          </div>
+
+          <form id="entry-form" onsubmit="saveEntry(event)" class="space-y-4">
+            <input type="hidden" id="edit-entry-id" value="" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Data</label>
+                <input type="date" id="inp-date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-teal-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Hora</label>
+                <input type="time" id="inp-time" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-teal-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Período / Refeição</label>
+                <select id="inp-period" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:border-teal-600">
+                  <option value="Jejum">Jejum</option>
+                  <option value="Pré-Café">Pré-Café</option>
+                  <option value="Pós-Café (2h)">Pós-Café (2h)</option>
+                  <option value="Pré-Almoço">Pré-Almoço</option>
+                  <option value="Pós-Almoço (2h)">Pós-Almoço (2h)</option>
+                  <option value="Pré-Jantar">Pré-Jantar</option>
+                  <option value="Pós-Jantar (2h)">Pós-Jantar (2h)</option>
+                  <option value="Ao Deitar / Madrugada">Ao Deitar / Madrugada</option>
+                  <option value="Medição Extra">Medição Extra</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-xs font-semibold text-slate-700">Glicemia Capilar (mg/dL)</label>
+                <span id="glucose-live-badge" class="text-[11px] font-medium text-slate-400">Opcional se apenas insulina</span>
+              </div>
+              <div class="relative">
+                <input type="number" id="inp-glucose" min="20" max="650" placeholder="Ex: 118" oninput="updateLiveGlucoseBadge()" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base font-bold text-slate-900 focus:outline-none focus:border-teal-600" />
+                <span class="absolute right-3.5 top-3 text-xs font-semibold text-slate-400">mg/dL</span>
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-700">Aplicação de Insulina (UI)</span>
+                <span id="total-insulin-badge" class="text-xs font-bold text-teal-700">Total: 0 UI</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label id="lbl-basal" class="block text-[11px] font-semibold text-slate-600 mb-1">Glargilina (UI)</label>
+                  <input type="number" step="0.5" min="0" max="150" id="inp-basal" placeholder="0" oninput="updateInsulinTotal()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-semibold focus:outline-none focus:border-teal-600" />
+                </div>
+                <div>
+                  <label id="lbl-bolus-meal" class="block text-[11px] font-semibold text-slate-600 mb-1">Lispro Refeição</label>
+                  <input type="number" step="0.5" min="0" max="100" id="inp-bolus-meal" placeholder="0" oninput="updateInsulinTotal(); updateCarbRatio()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-semibold focus:outline-none focus:border-teal-600" />
+                </div>
+                <div>
+                  <label id="lbl-bolus-corr" class="block text-[11px] font-semibold text-slate-600 mb-1">Lispro Correção</label>
+                  <input type="number" step="0.5" min="0" max="100" id="inp-bolus-corr" placeholder="0" oninput="updateInsulinTotal()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-semibold focus:outline-none focus:border-teal-600" />
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="text-xs font-semibold text-slate-700">Carboidratos (g)</label>
+                  <span id="carb-ratio-hint" class="text-[11px] font-semibold text-teal-600"></span>
+                </div>
+                <input type="number" id="inp-carbs" min="0" max="400" placeholder="Ex: 45" oninput="updateCarbRatio()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-teal-600" />
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="text-xs font-semibold text-slate-700">Local (Rodízio)</label>
+                  <span id="last-site-hint" class="text-[10px] font-medium text-slate-400"></span>
+                </div>
+                <select id="inp-site" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:border-teal-600">
+                  <option value="">Não informado</option>
+                  <option value="Abdômen Direito">Abdômen Direito</option>
+                  <option value="Abdômen Esquerdo">Abdômen Esquerdo</option>
+                  <option value="Coxa Direita">Coxa Direita</option>
+                  <option value="Coxa Esquerda">Coxa Esquerda</option>
+                  <option value="Braço Direito">Braço Direito</option>
+                  <option value="Braço Esquerdo">Braço Esquerdo</option>
+                  <option value="Glúteo Direito">Glúteo Direito</option>
+                  <option value="Glúteo Esquerdo">Glúteo Esquerdo</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Observações / Sintomas / Exercício</label>
+              <input type="text" id="inp-notes" placeholder="Ex: Caminhada 30min, estresse, hipo leve..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-teal-600" />
+            </div>
+
+            <div class="flex gap-2 pt-1">
+              <button type="submit" id="btn-submit-entry" class="flex-1 bg-[#0b1f2a] hover:bg-teal-800 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition shadow-sm">
+                Salvar Registro
+              </button>
+              <button type="button" id="btn-cancel-edit" onclick="resetForm()" class="hidden px-4 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-sm font-semibold hover:bg-slate-50">
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="lg:col-span-7 card p-6 flex flex-col justify-between">
+          <div>
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Curva Glicêmica & Comparação com Exame</h2>
+                <p class="text-xs text-slate-500">Faixa verde = Alvo (<span id="chart-target-lbl">70–180</span> mg/dL) &bull; Linha tracejada = Média do último exame</p>
+              </div>
+              <div class="flex gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold self-start">
+                <button type="button" onclick="setChartDays(1)" id="chart-1d" class="px-2.5 py-1 rounded-lg text-slate-600">Hoje</button>
+                <button type="button" onclick="setChartDays(7)" id="chart-7d" class="px-2.5 py-1 rounded-lg bg-white shadow-sm text-slate-900">7 dias</button>
+                <button type="button" onclick="setChartDays(14)" id="chart-14d" class="px-2.5 py-1 rounded-lg text-slate-600">14 dias</button>
+                <button type="button" onclick="setChartDays(30)" id="chart-30d" class="px-2.5 py-1 rounded-lg text-slate-600">30 dias</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-4 text-xs text-slate-600 mb-3">
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Hipo (&lt; <span class="lbl-min">70</span>)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-teal-600"></span> No Alvo (<span class="lbl-min">70</span>–<span class="lbl-max">180</span>)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span> Elevada (<span class="lbl-max-plus">181</span>–250)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-600"></span> Muito Alta (&gt;250)</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 border-t-2 border-dashed border-slate-500"></span> Média Exame (<span id="legend-exam-eag">228,8</span>)</span>
+            </div>
+          </div>
+
+          <div class="relative h-72 w-full">
+            <canvas id="glucoseChart"></canvas>
+          </div>
+
+          <div class="mt-4 pt-4 border-t border-slate-100">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-700">Últimos Lançamentos</span>
+              <button type="button" onclick="switchTab('history')" class="text-xs font-semibold text-teal-700 hover:underline">Ver histórico completo &rarr;</button>
+            </div>
+            <div id="recent-entries-mini" class="space-y-2 text-xs"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-history" class="hidden space-y-5">
+      <div class="card p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4 no-print">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Histórico Completo & Relatório Médico</h2>
+          <p class="text-xs text-slate-500">Filtre registros, exporte para Excel/CSV ou imprima o resumo clínico para a consulta.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-[#0b1f2a] hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5">
+            🖨️ Imprimir Relatório para Dra. Marina
+          </button>
+          <button type="button" onclick="exportCSV()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">
+            📊 Exportar CSV (Excel)
+          </button>
+          <button type="button" onclick="exportJSON()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+            💾 Backup JSON
+          </button>
+        </div>
+      </div>
+
+      <div class="card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 no-print">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Período</label>
+          <select id="flt-days" onchange="renderHistoryTable()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
+            <option value="all">Todo o histórico</option>
+            <option value="7">Últimos 7 dias</option>
+            <option value="14">Últimos 14 dias</option>
+            <option value="30" selected>Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Turno / Refeição</label>
+          <select id="flt-period" onchange="renderHistoryTable()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
+            <option value="all">Todos os períodos</option>
+            <option value="Jejum">Jejum</option>
+            <option value="Pré-Café">Pré-Café</option>
+            <option value="Pós-Café (2h)">Pós-Café (2h)</option>
+            <option value="Pré-Almoço">Pré-Almoço</option>
+            <option value="Pós-Almoço (2h)">Pós-Almoço (2h)</option>
+            <option value="Pré-Jantar">Pré-Jantar</option>
+            <option value="Pós-Jantar (2h)">Pós-Jantar (2h)</option>
+            <option value="Ao Deitar / Madrugada">Ao Deitar / Madrugada</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Faixa Glicêmica</label>
+          <select id="flt-range" onchange="renderHistoryTable()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white">
+            <option value="all">Todas as faixas</option>
+            <option value="hypo">Hipoglicemia (&lt; 70 mg/dL)</option>
+            <option value="inrange">No Alvo (70–180 mg/dL)</option>
+            <option value="high">Hiperglicemia (&gt; 180 mg/dL)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Buscar Observação / Local</label>
+          <input type="text" id="flt-search" oninput="renderHistoryTable()" placeholder="Ex: Abdômen, caminhada..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+        </div>
+      </div>
+
+      <div class="card overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500">
+                <th class="py-3 px-4">Data</th>
+                <th class="py-3 px-4">Hora</th>
+                <th class="py-3 px-4">Período</th>
+                <th class="py-3 px-4">Glicemia</th>
+                <th class="py-3 px-4">Basal</th>
+                <th class="py-3 px-4">Bolus (Ref + Corr)</th>
+                <th class="py-3 px-4">Carbs</th>
+                <th class="py-3 px-4">Local</th>
+                <th class="py-3 px-4">Observações</th>
+                <th class="py-3 px-4 text-right no-print">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-exams" class="hidden space-y-6">
+      <div class="card p-6">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Evolução Laboratorial vs. Glicemia Atual do App</h2>
+            <p class="text-xs text-slate-500">Conecta a Glicemia Média Estimada dos exames de sangue com a média atual registrada no GlicoTrack.</p>
+          </div>
+          <button type="button" onclick="toggleNewExamForm()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition self-start">
+            + Cadastrar Novo Exame Laboratorial
+          </button>
+        </div>
+
+        <div class="relative h-64 w-full">
+          <canvas id="examTimelineChart"></canvas>
+        </div>
+      </div>
+
+      <div id="new-exam-card" class="hidden card p-6 border-2 border-teal-500/40">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">Novo Resultado de Exame Laboratorial</h3>
+          <button type="button" onclick="toggleNewExamForm()" class="text-xs text-slate-500 hover:text-slate-800 font-semibold">Fechar ✕</button>
+        </div>
+        <form onsubmit="saveExam(event)" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Data da Coleta *</label>
+              <input type="date" id="ex-date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Laboratório / Convênio</label>
+              <input type="text" id="ex-lab" placeholder="Ex: IPC Araraquara / Unimed" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Hemoglobina Glicada A1C (%) *</label>
+              <input type="number" step="0.1" id="ex-a1c" required placeholder="Ex: 7.4" oninput="calcExamEag()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Glic. Média Est. (mg/dL)</label>
+              <input type="number" step="0.1" id="ex-eag" placeholder="Auto" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-slate-50" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Colesterol Total</label>
+              <input type="number" id="ex-chol" placeholder="mg/dL" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">HDL (Bom)</label>
+              <input type="number" id="ex-hdl" placeholder="> 40" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">LDL</label>
+              <input type="number" id="ex-ldl" placeholder="mg/dL" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Triglicérides</label>
+              <input type="number" id="ex-trig" placeholder="< 150" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Vitamina D (ng/mL)</label>
+              <input type="number" step="0.1" id="ex-vitd" placeholder="30-60" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ferritina (ng/mL)</label>
+              <input type="number" step="0.1" id="ex-ferritin" placeholder="30-476" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Vitamina B12</label>
+              <input type="number" id="ex-b12" placeholder="pg/mL" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">TSH (microUI/mL)</label>
+              <input type="number" step="0.01" id="ex-tsh" placeholder="0.35-4.94" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Creatinina (mg/dL)</label>
+              <input type="number" step="0.01" id="ex-creat" placeholder="0.70-1.20" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ureia (mg/dL)</label>
+              <input type="number" id="ex-urea" placeholder="16-48" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Hemoglobina (g/dL)</label>
+              <input type="number" step="0.1" id="ex-hb" placeholder="13-17" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Observações / Conduta Médica</label>
+            <input type="text" id="ex-notes" placeholder="Ex: Ajuste de basal, reposição de Vitamina D..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+
+          <button type="submit" class="bg-teal-600 hover:bg-teal-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm">
+            Salvar Exame na Linha do Tempo
+          </button>
+        </form>
+      </div>
+
+      <div id="exams-timeline-list" class="space-y-4"></div>
+    </section>
+
+    <section id="view-config" class="hidden space-y-6">
+      <div class="card p-6 border-2 border-teal-500/30">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xl">☁️</span>
+              <h2 class="text-lg font-bold text-slate-900">Sincronização Compartilhada com Google Planilhas</h2>
+            </div>
+            <p class="text-xs text-slate-600 mt-1">
+              Conecte este painel à planilha <strong>Controle_de_Glicemia-v2</strong> no seu Google Drive para que você e o Felipe vejam e lancem tudo em tempo real.
+            </p>
+          </div>
+          <span id="cfg-cloud-pill" class="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 self-start">
+            Aguardando URL do Apps Script
+          </span>
+        </div>
+
+        <div class="space-y-3">
+          <label class="block text-xs font-bold text-slate-700">URL do App da Web (Google Apps Script)</label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="url" id="cfg-sheets-url" placeholder="https://script.google.com/macros/s/SEU_CODIGO_AQUI/exec" class="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-teal-600" />
+            <button type="button" onclick="saveCloudUrl()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm transition">
+              Conectar & Sincronizar
+            </button>
+            <button type="button" onclick="disconnectCloud()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-4 py-2.5 rounded-xl text-sm transition">
+              Desconectar
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            Dica: Depois de salvar a URL aqui, clique em <strong>"Gerar Arquivo Pronto para Enviar ao Felipe"</strong> abaixo — o arquivo já vai com o link embutido para ele abrir direto no celular!
+          </p>
+          <div class="pt-2">
+            <button type="button" onclick="downloadPreconfiguredHTML()" class="bg-[#0b1f2a] hover:bg-slate-800 text-white font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center gap-2">
+              📲 Baixar HTML Pronto com Link Embutido (para enviar ao Felipe no WhatsApp)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="card p-6 space-y-4">
+          <h3 class="text-base font-bold text-slate-900">Parâmetros Clínicos & Insulinas (DM1)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nome do Paciente</label>
+              <input type="text" id="cfg-patient" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Médica Responsável</label>
+              <input type="text" id="cfg-doctor" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Insulina Basal (Lenta)</label>
+              <input type="text" id="cfg-basal-name" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Insulina Rápida (Bolus)</label>
+              <input type="text" id="cfg-bolus-name" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Meta Mínima Alvo (mg/dL)</label>
+              <input type="number" id="cfg-min" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Meta Máxima Alvo (mg/dL)</label>
+              <input type="number" id="cfg-max" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <button type="button" onclick="saveSettings()" class="bg-[#0b1f2a] hover:bg-slate-800 text-white font-bold px-5 py-2.5 rounded-xl text-sm">
+            Salvar Configurações
+          </button>
+        </div>
+
+        <div class="card p-6 space-y-4">
+          <h3 class="text-base font-bold text-slate-900">Importar / Exportar & Dados Iniciais</h3>
+          <p class="text-xs text-slate-600">
+            Já carregamos os registros da planilha (08/12 e 09/12/2026) e o exame completo do IPC Araraquara (28/11/2026).
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="importExistingSheetRows()" class="px-4 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-bold border border-teal-200">
+              📥 Importar Registros de 08/12 e 09/12 da Planilha
+            </button>
+            <label class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">
+              📂 Restaurar Backup JSON
+              <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-lg transform translate-y-20 opacity-0 transition-all duration-300 z-50"></div>
+
+  <script>
+    const EMBEDDED_CLOUD_URL = "https://script.google.com/macros/s/AKfycbwelssVGqHKxPO-CMWPU_y4bSCww6uyEPwMkGKqitndlNdP0OjMFDUDtLcQ8d81lz3H/exec";
+
+    const DEFAULT_SETTINGS = {
+      patientName: "Felipe Orlando Malagoni",
+      doctorName: "Dra. Marina Lanciotti Campanini",
+      basalName: "Glargilina",
+      bolusName: "Lispro",
+      minTarget: 70,
+      maxTarget: 180,
+      cloudUrl: EMBEDDED_CLOUD_URL
+    };
+
+    const INITIAL_EXAMS = [
+      {
+        id: "exam-2026-11-28",
+        date: "2026-11-28",
+        lab: "IPC Medicina Diagnóstica — Araraquara (Unimed)",
+        a1c: 9.6,
+        eag: 228.8,
+        chol: 149,
+        hdl: 32,
+        ldl: 100,
+        trig: 79,
+        vitd: 25.8,
+        ferritin: 637.4,
+        b12: 526,
+        tsh: 2.59,
+        creat: 0.82,
+        urea: 34,
+        hb: 15.4,
+        notes: "Hemograma com microcitose discreta (VCM 79,4). HDL abaixo de 40 mg/dL, Vitamina D abaixo da meta ideal para DM1 (30–60 ng/mL) e Ferritina elevada (637,4 ng/mL)."
+      }
+    ];
+
+    const SEED_ENTRIES_FROM_SHEET = [
+      { id: "seed-1", date: "2026-12-08", time: "14:00", datetime: "2026-12-08T14:00", period: "Pós-Almoço (2h)", glucose: 159, basal: 0, bolusMeal: 8, bolusCorr: 0, carbs: 0, site: "", notes: "Importado da planilha (08/12)" },
+      { id: "seed-2", date: "2026-12-08", time: "21:30", datetime: "2026-12-08T21:30", period: "Pós-Jantar (2h)", glucose: 353, basal: 25, bolusMeal: 5, bolusCorr: 0, carbs: 0, site: "", notes: "Basal noite 25 UI + Jantar 5 UI" },
+      { id: "seed-3", date: "2026-12-09", time: "08:00", datetime: "2026-12-09T08:00", period: "Jejum", glucose: null, basal: 25, bolusMeal: 12, bolusCorr: 0, carbs: 0, site: "", notes: "Basal manhã 25 UI + Café 12 UI" },
+      { id: "seed-4", date: "2026-12-09", time: "14:00", datetime: "2026-12-09T14:00", period: "Pós-Almoço (2h)", glucose: 165, basal: 0, bolusMeal: 12, bolusCorr: 0, carbs: 0, site: "", notes: "Almoço 12 UI" },
+      { id: "seed-5", date: "2026-12-09", time: "19:30", datetime: "2026-12-09T19:30", period: "Pré-Jantar", glucose: 128, basal: 0, bolusMeal: 8, bolusCorr: 0, carbs: 0, site: "", notes: "Jantar 8 UI" }
+    ];
+
+    function normalizeEntryDateTime(item) {
+      let dateStr = item.date ? String(item.date).trim().replace(/^'/, "") : "";
+      let timeStr = item.time ? String(item.time).trim().replace(/^'/, "") : "";
+
+      if (dateStr) {
+        const brD = dateStr.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        if (brD) dateStr = `${brD[3]}-${brD[2]}-${brD[1]}`;
+        else {
+          const isoD = dateStr.match(/^(\d{4}-\d{2}-\d{2})/);
+          if (isoD) dateStr = isoD[1];
+        }
+      }
+
+      if (timeStr) {
+        const hm = timeStr.match(/(\d{2}:\d{2})/);
+        if (hm) timeStr = hm[1];
+      }
+
+      if ((!dateStr || !timeStr) && item.datetime) {
+        const s = String(item.datetime).trim();
+        const isoMatch = s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+        if (isoMatch) {
+          if (!dateStr) dateStr = isoMatch[1];
+          if (!timeStr) timeStr = isoMatch[2];
+        } else {
+          const brMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{4})[,\s]+(\d{2}:\d{2})/);
+          if (brMatch) {
+            if (!dateStr) dateStr = `${brMatch[3]}-${brMatch[2]}-${brMatch[1]}`;
+            if (!timeStr) timeStr = brMatch[4];
+          }
+        }
+      }
+
+      const datetime = dateStr && timeStr ? `${dateStr}T${timeStr}` : (dateStr || "");
+      return { ...item, date: dateStr, time: timeStr, datetime };
+    }
+
+    function formatBrDate(dateStr) {
+      if (!dateStr) return "-";
+      const m = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+      return dateStr;
+    }
+
+    function parseLocalDate(itemOrStr) {
+      const norm = typeof itemOrStr === "object" && itemOrStr !== null
+        ? normalizeEntryDateTime(itemOrStr).datetime
+        : String(itemOrStr || "");
+      const m = norm.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+      if (m) {
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), 0);
+      }
+      const dOnly = norm.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (dOnly) return new Date(Number(dOnly[1]), Number(dOnly[2]) - 1, Number(dOnly[3]), 12, 0, 0);
+      return new Date(norm);
+    }
+
+    let settings = JSON.parse(localStorage.getItem("gt_pro_settings")) || { ...DEFAULT_SETTINGS };
+    if (!settings.cloudUrl && EMBEDDED_CLOUD_URL) {
+      settings.cloudUrl = EMBEDDED_CLOUD_URL;
+    }
+
+    let entries = (JSON.parse(localStorage.getItem("gt_pro_entries")) || [...SEED_ENTRIES_FROM_SHEET]).map(normalizeEntryDateTime);
+    let exams = JSON.parse(localStorage.getItem("gt_pro_exams")) || [...INITIAL_EXAMS];
+
+    let kpiDays = 7;
+    let chartDays = 7;
+    let glucoseChartInstance = null;
+    let examChartInstance = null;
+
+    function saveLocal() {
+      localStorage.setItem("gt_pro_settings", JSON.stringify(settings));
+      localStorage.setItem("gt_pro_entries", JSON.stringify(entries));
+      localStorage.setItem("gt_pro_exams", JSON.stringify(exams));
+    }
+
+    function updateSyncUI(state, msg) {
+      const badge = document.getElementById("sync-status-badge");
+      const dot = document.getElementById("sync-dot");
+      const text = document.getElementById("sync-status-text");
+      const manualBtn = document.getElementById("btn-manual-sync");
+      const cfgPill = document.getElementById("cfg-cloud-pill");
+
+      if (!settings.cloudUrl) {
+        badge.className = "cursor-pointer text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 flex items-center gap-1.5";
+        dot.className = "w-2 h-2 rounded-full bg-amber-400";
+        text.textContent = "Modo Local (Configurar Nuvem)";
+        manualBtn.classList.add("hidden");
+        if (cfgPill) {
+          cfgPill.className = "px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 self-start";
+          cfgPill.textContent = "Modo Local (Sem URL)";
+        }
+        return;
+      }
+
+      manualBtn.classList.remove("hidden");
+      if (state === "syncing") {
+        badge.className = "cursor-pointer text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 flex items-center gap-1.5";
+        dot.className = "w-2 h-2 rounded-full bg-sky-400 animate-ping";
+        text.textContent = msg || "Sincronizando...";
+      } else if (state === "error") {
+        badge.className = "cursor-pointer text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/30 flex items-center gap-1.5";
+        dot.className = "w-2 h-2 rounded-full bg-rose-400";
+        text.textContent = msg || "Erro de conexão (Salvo local)";
+      } else {
+        badge.className = "cursor-pointer text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center gap-1.5";
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400";
+        text.textContent = msg || "Sincronizado com Planilha";
+        if (cfgPill) {
+          cfgPill.className = "px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 self-start";
+          cfgPill.textContent = "Conectado ao Google Drive";
+        }
+      }
+    }
+
+    async function syncFromCloud(showNotification = false) {
+      if (!settings.cloudUrl) return;
+      updateSyncUI("syncing", "Buscando dados...");
+      try {
+        const res = await fetch(settings.cloudUrl + "?action=getAll&t=" + Date.now());
+        const data = await res.json();
+        if (data && data.status === "ok") {
+          if (Array.isArray(data.entries) && data.entries.length > 0) {
+            entries = data.entries.map(normalizeEntryDateTime);
+          } else if (Array.isArray(data.entries) && data.entries.length === 0 && !localStorage.getItem("gt_pro_entries")) {
+            entries = [...SEED_ENTRIES_FROM_SHEET].map(normalizeEntryDateTime);
+          }
+          if (Array.isArray(data.exams) && data.exams.length > 0) {
+            exams = data.exams;
+          }
+          saveLocal();
+          refreshAll();
+          updateSyncUI("ok", "Sincronizado (" + new Date().toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"}) + ")");
+          if (showNotification) showToast("Dados atualizados da planilha compartilhada!");
+        } else {
+          updateSyncUI("error", "Falha ao ler planilha");
+        }
+      } catch (err) {
+        console.error(err);
+        updateSyncUI("error", "Offline (usando cópia local)");
+        if (showNotification) showToast("Não foi possível conectar à planilha agora.");
+      }
+    }
+
+    async function pushToCloud(action, payload) {
+      if (!settings.cloudUrl) return;
+      updateSyncUI("syncing", "Salvando na nuvem...");
+      try {
+        await fetch(settings.cloudUrl, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action, payload })
+        });
+        setTimeout(() => {
+          updateSyncUI("ok", "Salvo na Planilha (" + new Date().toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"}) + ")");
+        }, 800);
+      } catch (err) {
+        console.error(err);
+        updateSyncUI("error", "Salvo apenas no aparelho");
+      }
+    }
+
+    function switchTab(tab) {
+      ["dashboard", "history", "exams", "config"].forEach(t => {
+        document.getElementById("view-" + t).classList.add("hidden");
+        const btn = document.getElementById("tab-btn-" + t);
+        btn.classList.remove("tab-active");
+        btn.classList.add("tab-inactive");
+      });
+      document.getElementById("view-" + tab).classList.remove("hidden");
+      const activeBtn = document.getElementById("tab-btn-" + tab);
+      activeBtn.classList.remove("tab-inactive");
+      activeBtn.classList.add("tab-active");
+
+      if (tab === "history") renderHistoryTable();
+      if (tab === "exams") renderExamsTab();
+      if (tab === "config") loadConfigInputs();
+    }
+
+    function setNowDateTime() {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, "0");
+      document.getElementById("inp-date").value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
+      document.getElementById("inp-time").value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+      const h = now.getHours();
+      const sel = document.getElementById("inp-period");
+      if (h >= 5 && h < 9) sel.value = "Jejum";
+      else if (h >= 9 && h < 11) sel.value = "Pós-Café (2h)";
+      else if (h >= 11 && h < 13) sel.value = "Pré-Almoço";
+      else if (h >= 13 && h < 16) sel.value = "Pós-Almoço (2h)";
+      else if (h >= 18 && h < 20) sel.value = "Pré-Jantar";
+      else if (h >= 20 && h < 23) sel.value = "Pós-Jantar (2h)";
+      else sel.value = "Ao Deitar / Madrugada";
+    }
+
+    function updateLiveGlucoseBadge() {
+      const val = parseFloat(document.getElementById("inp-glucose").value);
+      const badge = document.getElementById("glucose-live-badge");
+      if (!val) {
+        badge.textContent = "Opcional se apenas insulina";
+        badge.className = "text-[11px] font-medium text-slate-400";
+        return;
+      }
+      if (val < settings.minTarget) {
+        badge.textContent = "⚠️ Hipoglicemia (< " + settings.minTarget + ")";
+        badge.className = "text-[11px] font-bold text-amber-600";
+      } else if (val <= settings.maxTarget) {
+        badge.textContent = "✅ Dentro do Alvo";
+        badge.className = "text-[11px] font-bold text-emerald-600";
+      } else if (val <= 250) {
+        badge.textContent = "🟠 Elevada (> " + settings.maxTarget + ")";
+        badge.className = "text-[11px] font-bold text-orange-600";
+      } else {
+        badge.textContent = "🔴 Muito Alta (> 250)";
+        badge.className = "text-[11px] font-bold text-rose-600";
+      }
+    }
+
+    function updateInsulinTotal() {
+      const b = parseFloat(document.getElementById("inp-basal").value) || 0;
+      const bm = parseFloat(document.getElementById("inp-bolus-meal").value) || 0;
+      const bc = parseFloat(document.getElementById("inp-bolus-corr").value) || 0;
+      document.getElementById("total-insulin-badge").textContent = "Total: " + (b + bm + bc) + " UI";
+    }
+
+    function updateCarbRatio() {
+      const carbs = parseFloat(document.getElementById("inp-carbs").value) || 0;
+      const bolus = parseFloat(document.getElementById("inp-bolus-meal").value) || 0;
+      const hint = document.getElementById("carb-ratio-hint");
+      if (carbs > 0 && bolus > 0) {
+        hint.textContent = "1 UI : " + (carbs / bolus).toFixed(1) + "g";
+      } else {
+        hint.textContent = "";
+      }
+    }
+
+    function saveEntry(e) {
+      e.preventDefault();
+      const editId = document.getElementById("edit-entry-id").value;
+      const glucoseVal = document.getElementById("inp-glucose").value;
+      const dateVal = document.getElementById("inp-date").value;
+      const timeVal = document.getElementById("inp-time").value;
+      const entry = {
+        id: editId || ("ent-" + Date.now()),
+        date: dateVal,
+        time: timeVal,
+        datetime: dateVal && timeVal ? `${dateVal}T${timeVal}` : dateVal,
+        period: document.getElementById("inp-period").value,
+        glucose: glucoseVal !== "" ? parseFloat(glucoseVal) : null,
+        basal: parseFloat(document.getElementById("inp-basal").value) || 0,
+        bolusMeal: parseFloat(document.getElementById("inp-bolus-meal").value) || 0,
+        bolusCorr: parseFloat(document.getElementById("inp-bolus-corr").value) || 0,
+        carbs: parseFloat(document.getElementById("inp-carbs").value) || 0,
+        site: document.getElementById("inp-site").value,
+        notes: document.getElementById("inp-notes").value.trim()
+      };
+
+      if (entry.glucose === null && entry.basal === 0 && entry.bolusMeal === 0 && entry.bolusCorr === 0) {
+        showToast("Informe pelo menos a glicemia ou uma dose de insulina.");
+        return;
+      }
+
+      if (editId) {
+        const idx = entries.findIndex(x => String(x.id) === String(editId));
+        if (idx >= 0) entries[idx] = entry;
+        else entries.push(entry);
+      } else {
+        entries.push(entry);
+      }
+
+      entries.sort((a, b) => parseLocalDate(b.datetime) - parseLocalDate(a.datetime));
+      saveLocal();
+      pushToCloud("upsertEntry", entry);
+      resetForm();
+      refreshAll();
+      showToast(editId ? "Registro atualizado!" : "Registro salvo e sincronizado!");
+    }
+
+    function resetForm() {
+      document.getElementById("edit-entry-id").value = "";
+      document.getElementById("inp-glucose").value = "";
+      document.getElementById("inp-basal").value = "";
+      document.getElementById("inp-bolus-meal").value = "";
+      document.getElementById("inp-bolus-corr").value = "";
+      document.getElementById("inp-carbs").value = "";
+      document.getElementById("inp-site").value = "";
+      document.getElementById("inp-notes").value = "";
+      document.getElementById("btn-submit-entry").textContent = "Salvar Registro";
+      document.getElementById("btn-cancel-edit").classList.add("hidden");
+      updateLiveGlucoseBadge();
+      updateInsulinTotal();
+      updateCarbRatio();
+      setNowDateTime();
+    }
+
+    function editEntry(id) {
+      const item = entries.find(x => String(x.id) === String(id));
+      if (!item) {
+        showToast("Registro não encontrado para edição.");
+        return;
+      }
+      switchTab("dashboard");
+      const norm = normalizeEntryDateTime(item);
+      document.getElementById("edit-entry-id").value = String(norm.id);
+      document.getElementById("inp-date").value = norm.date || "";
+      document.getElementById("inp-time").value = norm.time || "";
+      document.getElementById("inp-period").value = item.period;
+      document.getElementById("inp-glucose").value = item.glucose !== null ? item.glucose : "";
+      document.getElementById("inp-basal").value = item.basal || "";
+      document.getElementById("inp-bolus-meal").value = item.bolusMeal || "";
+      document.getElementById("inp-bolus-corr").value = item.bolusCorr || "";
+      document.getElementById("inp-carbs").value = item.carbs || "";
+      document.getElementById("inp-site").value = item.site || "";
+      document.getElementById("inp-notes").value = item.notes || "";
+      document.getElementById("btn-submit-entry").textContent = "Atualizar Registro";
+      document.getElementById("btn-cancel-edit").classList.remove("hidden");
+      updateLiveGlucoseBadge();
+      updateInsulinTotal();
+      updateCarbRatio();
+    }
+
+    function deleteEntry(id) {
+      if (!confirm("Deseja realmente excluir este lançamento?")) return;
+      entries = entries.filter(x => x.id !== id);
+      saveLocal();
+      pushToCloud("deleteEntry", { id });
+      refreshAll();
+      showToast("Registro excluído.");
+    }
+
+    function getLatestExam() {
+      if (!exams.length) return { date: "2026-11-28", a1c: 9.6, eag: 228.8 };
+      const sorted = [...exams].sort((a, b) => new Date(b.date) - new Date(a.date));
+      return sorted[0];
+    }
+
+    function setKpiDays(days) {
+      kpiDays = days;
+      [7, 14, 30].forEach(d => {
+        const btn = document.getElementById("kpi-" + d + "d");
+        btn.className = d === days ? "px-2 py-0.5 rounded-md bg-white shadow-sm text-slate-800" : "px-2 py-0.5 rounded-md text-slate-500";
+      });
+      updateDashboardKPIs();
+    }
+
+    function setChartDays(days) {
+      chartDays = days;
+      [1, 7, 14, 30].forEach(d => {
+        const btn = document.getElementById("chart-" + d + "d");
+        btn.className = d === days ? "px-2.5 py-1 rounded-lg bg-white shadow-sm text-slate-900" : "px-2.5 py-1 rounded-lg text-slate-600";
+      });
+      renderGlucoseChart();
+    }
+
+    function updateDashboardKPIs() {
+      const latestExam = getLatestExam();
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - kpiDays);
+
+      const recent = entries.filter(e => parseLocalDate(e.datetime) >= cutoff);
+      const glucoseReadings = recent.filter(e => e.glucose !== null && !isNaN(e.glucose));
+
+      const avgEl = document.getElementById("kpi-avg-glucose");
+      const diffEl = document.getElementById("kpi-avg-diff");
+      const gmiEl = document.getElementById("kpi-gmi");
+      const gmiDiffEl = document.getElementById("kpi-gmi-diff");
+
+      if (glucoseReadings.length > 0) {
+        const sum = glucoseReadings.reduce((acc, cur) => acc + cur.glucose, 0);
+        const avg = sum / glucoseReadings.length;
+        avgEl.textContent = Math.round(avg);
+
+        const diff = Math.round(avg - latestExam.eag);
+        if (diff <= 0) {
+          diffEl.textContent = diff + " mg/dL (Melhora)";
+          diffEl.className = "font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700";
+        } else {
+          diffEl.textContent = "+" + diff + " mg/dL";
+          diffEl.className = "font-semibold px-2 py-0.5 rounded bg-rose-50 text-rose-700";
+        }
+
+        const gmi = 3.31 + (0.02392 * avg);
+        gmiEl.textContent = gmi.toFixed(1).replace(".", ",") + "%";
+        const a1cDiff = (gmi - latestExam.a1c).toFixed(1);
+        if (parseFloat(a1cDiff) <= 0) {
+          gmiDiffEl.textContent = a1cDiff.replace(".", ",") + "% vs Exame";
+          gmiDiffEl.className = "font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700";
+        } else {
+          gmiDiffEl.textContent = "+" + a1cDiff.replace(".", ",") + "% vs Exame";
+          gmiDiffEl.className = "font-semibold px-2 py-0.5 rounded bg-rose-50 text-rose-700";
+        }
+      } else {
+        avgEl.textContent = "--";
+        diffEl.textContent = "Sem medições";
+        diffEl.className = "font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600";
+        gmiEl.textContent = "--%";
+        gmiDiffEl.textContent = "--";
+      }
+
+      const tirEl = document.getElementById("kpi-tir");
+      const tirCountEl = document.getElementById("kpi-tir-count");
+      if (glucoseReadings.length > 0) {
+        const hypo = glucoseReadings.filter(x => x.glucose < settings.minTarget).length;
+        const inRange = glucoseReadings.filter(x => x.glucose >= settings.minTarget && x.glucose <= settings.maxTarget).length;
+        const hyper = glucoseReadings.filter(x => x.glucose > settings.maxTarget).length;
+        const total = glucoseReadings.length;
+
+        const pHypo = Math.round((hypo / total) * 100);
+        const pIn = Math.round((inRange / total) * 100);
+        const pHyper = Math.round((hyper / total) * 100);
+
+        tirEl.textContent = pIn + "%";
+        tirCountEl.textContent = "(" + total + " medições)";
+        document.getElementById("bar-hypo").style.width = pHypo + "%";
+        document.getElementById("bar-inrange").style.width = pIn + "%";
+        document.getElementById("bar-hyper").style.width = pHyper + "%";
+        document.getElementById("txt-hypo").textContent = "Hipo: " + pHypo + "%";
+        document.getElementById("txt-hyper").textContent = "Hiper: " + pHyper + "%";
+      } else {
+        tirEl.textContent = "--%";
+        tirCountEl.textContent = "(0 medições)";
+      }
+
+      const daysSet = new Set(recent.map(e => normalizeEntryDateTime(e).datetime.slice(0, 10)));
+      const numDays = Math.max(daysSet.size, 1);
+      const totalBasal = recent.reduce((acc, cur) => acc + (cur.basal || 0), 0);
+      const totalBolus = recent.reduce((acc, cur) => acc + (cur.bolusMeal || 0) + (cur.bolusCorr || 0), 0);
+
+      document.getElementById("kpi-avg-insulin").textContent = ((totalBasal + totalBolus) / numDays).toFixed(1).replace(".", ",");
+      document.getElementById("kpi-basal-split").textContent = "Basal: " + (totalBasal / numDays).toFixed(1).replace(".", ",") + " UI";
+      document.getElementById("kpi-bolus-split").textContent = "Rápida: " + (totalBolus / numDays).toFixed(1).replace(".", ",") + " UI";
+
+      const nowLocal = new Date();
+      nowLocal.setMinutes(nowLocal.getMinutes() - nowLocal.getTimezoneOffset());
+      const todayStr = nowLocal.toISOString().slice(0, 10);
+      const todayIns = entries.filter(e => normalizeEntryDateTime(e).datetime.startsWith(todayStr)).reduce((acc, cur) => acc + (cur.basal || 0) + (cur.bolusMeal || 0) + (cur.bolusCorr || 0), 0);
+      document.getElementById("kpi-today-insulin").textContent = "Hoje: " + todayIns + " UI";
+
+      const lastWithSite = entries.find(e => e.site);
+      document.getElementById("last-site-hint").textContent = lastWithSite ? "Último: " + lastWithSite.site : "";
+
+      const miniContainer = document.getElementById("recent-entries-mini");
+      const top3 = entries.slice(0, 3);
+      if (!top3.length) {
+        miniContainer.innerHTML = '<p class="text-slate-400">Nenhum lançamento registrado ainda.</p>';
+      } else {
+        miniContainer.innerHTML = top3.map(item => {
+          const norm = normalizeEntryDateTime(item);
+          const shortDate = formatBrDate(norm.date).slice(0, 5);
+          const dt = norm.time ? `${shortDate} ${norm.time}` : shortDate;
+          const gBadge = item.glucose !== null ? getGlucosePill(item.glucose) : '<span class="text-slate-400">Só insulina</span>';
+          const ins = (item.basal || 0) + (item.bolusMeal || 0) + (item.bolusCorr || 0);
+          return `<div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-slate-600">${dt}</span>
+              <span class="text-slate-400">&bull;</span>
+              <span class="font-medium text-slate-800">${item.period}</span>
+            </div>
+            <div class="flex items-center gap-3">
+              ${gBadge}
+              <span class="font-bold text-slate-700">${ins > 0 ? ins + " UI" : ""}</span>
+            </div>
+          </div>`;
+        }).join("");
+      }
+    }
+
+    function getGlucosePill(val) {
+      if (val < settings.minTarget) return `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">${val} mg/dL</span>`;
+      if (val <= settings.maxTarget) return `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">${val} mg/dL</span>`;
+      if (val <= 250) return `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-orange-100 text-orange-800">${val} mg/dL</span>`;
+      return `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">${val} mg/dL</span>`;
+    }
+
+    function renderGlucoseChart() {
+      const ctx = document.getElementById("glucoseChart").getContext("2d");
+      const cutoff = new Date();
+      if (chartDays === 1) {
+        cutoff.setHours(0, 0, 0, 0);
+      } else {
+        cutoff.setDate(cutoff.getDate() - chartDays);
+      }
+
+      const dataPoints = entries
+        .filter(e => e.glucose !== null && parseLocalDate(e.datetime) >= cutoff)
+        .sort((a, b) => parseLocalDate(a.datetime) - parseLocalDate(b.datetime));
+
+      const labels = dataPoints.map(e => {
+        const norm = normalizeEntryDateTime(e);
+        const sd = formatBrDate(norm.date).slice(0, 5);
+        return norm.time ? `${sd} ${norm.time}` : sd;
+      });
+      const values = dataPoints.map(e => e.glucose);
+      const latestExam = getLatestExam();
+
+      const pointColors = values.map(v => {
+        if (v < settings.minTarget) return "#f59e0b";
+        if (v <= settings.maxTarget) return "#0d9488";
+        if (v <= 250) return "#f97316";
+        return "#e11d48";
+      });
+
+      if (glucoseChartInstance) glucoseChartInstance.destroy();
+
+      glucoseChartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Glicemia (mg/dL)",
+              data: values,
+              borderColor: "#0f766e",
+              backgroundColor: "rgba(13, 148, 136, 0.08)",
+              borderWidth: 2.5,
+              tension: 0.35,
+              pointRadius: 5,
+              pointHoverRadius: 7,
+              pointBackgroundColor: pointColors,
+              pointBorderColor: "#ffffff",
+              pointBorderWidth: 1.5
+            },
+            {
+              label: "Média Último Exame (" + latestExam.eag + ")",
+              data: labels.map(() => latestExam.eag),
+              borderColor: "#64748b",
+              borderDash: [6, 6],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              fill: false
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                afterLabel: function(ctx) {
+                  if (ctx.datasetIndex === 0 && dataPoints[ctx.dataIndex]) {
+                    const item = dataPoints[ctx.dataIndex];
+                    const ins = (item.basal || 0) + (item.bolusMeal || 0) + (item.bolusCorr || 0);
+                    return `Período: ${item.period}${ins > 0 ? " | Insulina: " + ins + " UI" : ""}`;
+                  }
+                  return "";
+                }
+              }
+            }
+          },
+          scales: {
+            y: {
+              min: 40,
+              suggestedMax: 360,
+              grid: { color: "#f1f5f9" },
+              ticks: { font: { size: 11 } }
+            },
+            x: {
+              grid: { display: false },
+              ticks: { font: { size: 10 }, maxRotation: 30 }
+            }
+          }
+        }
+      });
+    }
+
+    function renderHistoryTable() {
+      const daysFlt = document.getElementById("flt-days").value;
+      const periodFlt = document.getElementById("flt-period").value;
+      const rangeFlt = document.getElementById("flt-range").value;
+      const searchFlt = document.getElementById("flt-search").value.toLowerCase();
+
+      const filtered = entries.filter(item => {
+        if (daysFlt !== "all") {
+          const cutoff = new Date();
+          cutoff.setDate(cutoff.getDate() - parseInt(daysFlt));
+          if (parseLocalDate(item.datetime) < cutoff) return false;
+        }
+        if (periodFlt !== "all" && item.period !== periodFlt) return false;
+        if (rangeFlt === "hypo" && (item.glucose === null || item.glucose >= settings.minTarget)) return false;
+        if (rangeFlt === "inrange" && (item.glucose === null || item.glucose < settings.minTarget || item.glucose > settings.maxTarget)) return false;
+        if (rangeFlt === "high" && (item.glucose === null || item.glucose <= settings.maxTarget)) return false;
+        if (searchFlt) {
+          const hay = `${item.notes || ""} ${item.site || ""} ${item.period || ""}`.toLowerCase();
+          if (!hay.includes(searchFlt)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById("history-tbody");
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="10" class="py-8 text-center text-slate-400">Nenhum registro encontrado para os filtros selecionados.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(item => {
+        const norm = normalizeEntryDateTime(item);
+        const brDate = formatBrDate(norm.date);
+        const brTime = norm.time || "-";
+        const bolusTotal = (item.bolusMeal || 0) + (item.bolusCorr || 0);
+        const bolusDetail = bolusTotal > 0 ? `${bolusTotal} UI <span class="text-xs text-slate-400">(${item.bolusMeal||0}r + ${item.bolusCorr||0}c)</span>` : "-";
+        return `<tr class="hover:bg-slate-50/80">
+          <td class="py-3 px-4 font-medium text-slate-800 whitespace-nowrap">${brDate}</td>
+          <td class="py-3 px-4 font-semibold text-slate-700 whitespace-nowrap">${brTime}</td>
+          <td class="py-3 px-4 text-slate-700">${item.period}</td>
+          <td class="py-3 px-4">${item.glucose !== null ? getGlucosePill(item.glucose) : '<span class="text-slate-400">-</span>'}</td>
+          <td class="py-3 px-4 font-semibold text-slate-700">${item.basal > 0 ? item.basal + " UI" : "-"}</td>
+          <td class="py-3 px-4 font-semibold text-sky-700">${bolusDetail}</td>
+          <td class="py-3 px-4 text-slate-600">${item.carbs > 0 ? item.carbs + "g" : "-"}</td>
+          <td class="py-3 px-4 text-xs text-slate-600">${item.site || "-"}</td>
+          <td class="py-3 px-4 text-xs text-slate-600 max-w-xs truncate" title="${item.notes || ""}">${item.notes || "-"}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap no-print">
+            <button type="button" onclick="editEntry('${item.id}')" class="text-teal-700 hover:underline text-xs font-semibold mr-2">Editar</button>
+            <button type="button" onclick="deleteEntry('${item.id}')" class="text-rose-600 hover:underline text-xs font-semibold">Excluir</button>
+          </td>
+        </tr>`;
+      }).join("");
+    }
+
+    function exportCSV() {
+      const headers = ["Data", "Hora", "Periodo", "Glicemia_mg_dL", "Basal_UI", "Bolus_Refeicao_UI", "Bolus_Correcao_UI", "Carboidratos_g", "Local_Aplicacao", "Observacoes"];
+      const rows = entries.map(e => {
+        const norm = normalizeEntryDateTime(e);
+        return [
+          formatBrDate(norm.date), norm.time || "", e.period, e.glucose ?? "", e.basal || 0, e.bolusMeal || 0, e.bolusCorr || 0, e.carbs || 0, e.site || "", `"${(e.notes || "").replace(/"/g, '""')}"`
+        ];
+      });
+      const csv = "\uFEFF" + [headers.join(";"), ...rows.map(r => r.join(";"))].join("\n");
+      downloadFile(csv, "GlicoTrack_Felipe_Historico.csv", "text/csv;charset=utf-8;");
+    }
+
+    function exportJSON() {
+      const payload = { settings, entries, exams, exportedAt: new Date().toISOString() };
+      downloadFile(JSON.stringify(payload, null, 2), "GlicoTrack_Backup_Completo.json", "application/json");
+    }
+
+    function downloadFile(content, filename, type) {
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function toggleNewExamForm() {
+      document.getElementById("new-exam-card").classList.toggle("hidden");
+    }
+
+    function calcExamEag() {
+      const a1c = parseFloat(document.getElementById("ex-a1c").value);
+      if (a1c > 0) {
+        document.getElementById("ex-eag").value = ((28.7 * a1c) - 46.7).toFixed(1);
+      }
+    }
+
+    function saveExam(e) {
+      e.preventDefault();
+      const a1c = parseFloat(document.getElementById("ex-a1c").value);
+      const eagInput = parseFloat(document.getElementById("ex-eag").value);
+      const exam = {
+        id: "exam-" + Date.now(),
+        date: document.getElementById("ex-date").value,
+        lab: document.getElementById("ex-lab").value || "Laboratório",
+        a1c,
+        eag: eagInput || parseFloat(((28.7 * a1c) - 46.7).toFixed(1)),
+        chol: parseFloat(document.getElementById("ex-chol").value) || null,
+        hdl: parseFloat(document.getElementById("ex-hdl").value) || null,
+        ldl: parseFloat(document.getElementById("ex-ldl").value) || null,
+        trig: parseFloat(document.getElementById("ex-trig").value) || null,
+        vitd: parseFloat(document.getElementById("ex-vitd").value) || null,
+        ferritin: parseFloat(document.getElementById("ex-ferritin").value) || null,
+        b12: parseFloat(document.getElementById("ex-b12").value) || null,
+        tsh: parseFloat(document.getElementById("ex-tsh").value) || null,
+        creat: parseFloat(document.getElementById("ex-creat").value) || null,
+        urea: parseFloat(document.getElementById("ex-urea").value) || null,
+        hb: parseFloat(document.getElementById("ex-hb").value) || null,
+        notes: document.getElementById("ex-notes").value.trim()
+      };
+
+      exams.push(exam);
+      exams.sort((a, b) => new Date(b.date) - new Date(a.date));
+      saveLocal();
+      pushToCloud("upsertExam", exam);
+      toggleNewExamForm();
+      refreshAll();
+      renderExamsTab();
+      showToast("Exame adicionado à linha do tempo!");
+    }
+
+    function renderExamsTab() {
+      const sortedAsc = [...exams].sort((a, b) => new Date(a.date) - new Date(b.date));
+      const labels = sortedAsc.map(ex => new Date(ex.date + "T12:00:00").toLocaleDateString("pt-BR"));
+      const values = sortedAsc.map(ex => ex.eag);
+
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - 14);
+      const appReadings = entries.filter(e => e.glucose !== null && parseLocalDate(e.datetime) >= cutoff);
+      if (appReadings.length > 0) {
+        const appAvg = appReadings.reduce((a, c) => a + c.glucose, 0) / appReadings.length;
+        labels.push("Hoje (Média App 14d)");
+        values.push(Math.round(appAvg));
+      }
+
+      const ctx = document.getElementById("examTimelineChart").getContext("2d");
+      if (examChartInstance) examChartInstance.destroy();
+      examChartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [{
+            label: "Glicemia Média (mg/dL)",
+            data: values,
+            borderColor: "#0d9488",
+            backgroundColor: "rgba(13, 148, 136, 0.12)",
+            borderWidth: 3,
+            pointRadius: 6,
+            pointBackgroundColor: labels.map((_, idx) => idx === labels.length - 1 && appReadings.length > 0 ? "#10b981" : "#e11d48"),
+            fill: true,
+            tension: 0.25
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { min: 70, suggestedMax: 260 } }
+        }
+      });
+
+      const list = document.getElementById("exams-timeline-list");
+      const sortedDesc = [...exams].sort((a, b) => new Date(b.date) - new Date(a.date));
+      list.innerHTML = sortedDesc.map(ex => {
+        const dt = new Date(ex.date + "T12:00:00").toLocaleDateString("pt-BR");
+        const a1cAlert = ex.a1c >= 7.0 ? "bg-rose-100 text-rose-800 border-rose-200" : "bg-emerald-100 text-emerald-800 border-emerald-200";
+        const hdlAlert = ex.hdl && ex.hdl < 40 ? "text-amber-700 font-bold" : "text-slate-800 font-semibold";
+        const vitdAlert = ex.vitd && ex.vitd < 30 ? "text-amber-700 font-bold" : "text-slate-800 font-semibold";
+        const ferrAlert = ex.ferritin && ex.ferritin > 476 ? "text-amber-700 font-bold" : "text-slate-800 font-semibold";
+
+        return `<div class="card p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100">
+            <div>
+              <span class="text-xs font-bold uppercase text-teal-700">Coleta em ${dt}</span>
+              <h3 class="text-base font-bold text-slate-900">${ex.lab}</h3>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-3 py-1 rounded-xl border text-xs font-extrabold ${a1cAlert}">Hemoglobina Glicada (A1C): ${String(ex.a1c).replace(".", ",")}%</span>
+              <span class="px-3 py-1 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold">Glicemia Média Est.: ${String(ex.eag).replace(".", ",")} mg/dL</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 py-4 text-xs">
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">Colesterol Total</span><strong class="text-slate-800">${ex.chol ? ex.chol + " mg/dL" : "-"}</strong></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">HDL (Ref &gt; 40)</span><span class="${hdlAlert}">${ex.hdl ? ex.hdl + " mg/dL" : "-"}</span></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">LDL</span><strong class="text-slate-800">${ex.ldl ? ex.ldl + " mg/dL" : "-"}</strong></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">Triglicérides</span><strong class="text-slate-800">${ex.trig ? ex.trig + " mg/dL" : "-"}</strong></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">Vitamina D (Meta 30-60)</span><span class="${vitdAlert}">${ex.vitd ? String(ex.vitd).replace(".", ",") + " ng/mL" : "-"}</span></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">Ferritina (Ref 30-476)</span><span class="${ferrAlert}">${ex.ferritin ? String(ex.ferritin).replace(".", ",") + " ng/mL" : "-"}</span></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">Vitamina B12</span><strong class="text-slate-800">${ex.b12 ? ex.b12 + " pg/mL" : "-"}</strong></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">TSH Ultra Sensível</span><strong class="text-slate-800">${ex.tsh ? String(ex.tsh).replace(".", ",") + " µUI/mL" : "-"}</strong></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">Creatinina / Ureia</span><strong class="text-slate-800">${ex.creat ? String(ex.creat).replace(".", ",") : "-"} / ${ex.urea || "-"}</strong></div>
+            <div class="p-2.5 rounded-lg bg-slate-50"><span class="text-slate-500 block">Hemoglobina</span><strong class="text-slate-800">${ex.hb ? String(ex.hb).replace(".", ",") + " g/dL" : "-"}</strong></div>
+          </div>
+
+          ${ex.notes ? `<div class="text-xs text-slate-700 bg-amber-50/70 border border-amber-200/70 rounded-xl p-3"><strong>Notas clínicas:</strong> ${ex.notes}</div>` : ""}
+        </div>`;
+      }).join("");
+    }
+
+    function loadConfigInputs() {
+      document.getElementById("cfg-sheets-url").value = settings.cloudUrl || "";
+      document.getElementById("cfg-patient").value = settings.patientName;
+      document.getElementById("cfg-doctor").value = settings.doctorName;
+      document.getElementById("cfg-basal-name").value = settings.basalName;
+      document.getElementById("cfg-bolus-name").value = settings.bolusName;
+      document.getElementById("cfg-min").value = settings.minTarget;
+      document.getElementById("cfg-max").value = settings.maxTarget;
+    }
+
+    function saveCloudUrl() {
+      const url = document.getElementById("cfg-sheets-url").value.trim();
+      if (!url || !url.startsWith("https://script.google.com/")) {
+        showToast("Cole uma URL válida do Google Apps Script (começa com https://script.google.com/...)");
+        return;
+      }
+      settings.cloudUrl = url;
+      saveLocal();
+      syncFromCloud(true);
+    }
+
+    function disconnectCloud() {
+      settings.cloudUrl = "";
+      document.getElementById("cfg-sheets-url").value = "";
+      saveLocal();
+      updateSyncUI();
+      showToast("Sincronização desconectada. Voltando ao modo local.");
+    }
+
+    function saveSettings() {
+      settings.patientName = document.getElementById("cfg-patient").value.trim() || DEFAULT_SETTINGS.patientName;
+      settings.doctorName = document.getElementById("cfg-doctor").value.trim() || DEFAULT_SETTINGS.doctorName;
+      settings.basalName = document.getElementById("cfg-basal-name").value.trim() || "Glargilina";
+      settings.bolusName = document.getElementById("cfg-bolus-name").value.trim() || "Lispro";
+      settings.minTarget = parseInt(document.getElementById("cfg-min").value) || 70;
+      settings.maxTarget = parseInt(document.getElementById("cfg-max").value) || 180;
+      saveLocal();
+      refreshAll();
+      showToast("Configurações salvas!");
+    }
+
+    function importExistingSheetRows() {
+      const existingIds = new Set(entries.map(e => e.id));
+      let added = 0;
+      SEED_ENTRIES_FROM_SHEET.forEach(row => {
+        if (!existingIds.has(row.id)) {
+          entries.push(row);
+          pushToCloud("upsertEntry", row);
+          added++;
+        }
+      });
+      entries.sort((a, b) => parseLocalDate(b.datetime) - parseLocalDate(a.datetime));
+      saveLocal();
+      refreshAll();
+      showToast(added > 0 ? `${added} registros da planilha importados!` : "Os registros da planilha já estão no painel.");
+    }
+
+    function importJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (data.entries) {
+            entries = data.entries.map(normalizeEntryDateTime);
+          }
+          if (data.exams) exams = data.exams;
+          if (data.settings) settings = { ...settings, ...data.settings };
+          saveLocal();
+          refreshAll();
+          showToast("Backup restaurado com sucesso!");
+        } catch (err) {
+          showToast("Arquivo JSON inválido.");
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function downloadPreconfiguredHTML() {
+      if (!settings.cloudUrl) {
+        showToast("Primeiro cole e conecte a URL do Google Apps Script acima!");
+        return;
+      }
+      const rawHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const injectedHtml = rawHtml.replace(
+        /const EMBEDDED_CLOUD_URL = ".*?";/,
+        `const EMBEDDED_CLOUD_URL = "${settings.cloudUrl}";`
+      );
+      downloadFile(injectedHtml, "GlicoTrack_Felipe_Compartilhado_v8.html", "text/html;charset=utf-8;");
+      showToast("Arquivo pronto gerado! Pode enviar para o Felipe.");
+    }
+
+    function refreshAll() {
+      document.getElementById("hdr-patient").textContent = settings.patientName;
+      document.getElementById("hdr-doctor").textContent = settings.doctorName;
+      document.getElementById("print-patient").textContent = settings.patientName;
+      document.getElementById("print-doctor").textContent = settings.doctorName;
+      document.getElementById("print-date").textContent = new Date().toLocaleDateString("pt-BR");
+
+      document.getElementById("lbl-basal").textContent = settings.basalName + " (UI)";
+      document.getElementById("lbl-bolus-meal").textContent = settings.bolusName + " Refeição";
+      document.getElementById("lbl-bolus-corr").textContent = settings.bolusName + " Correção";
+
+      document.getElementById("kpi-target-range").textContent = `${settings.minTarget}–${settings.maxTarget} mg/dL`;
+      document.getElementById("chart-target-lbl").textContent = `${settings.minTarget}–${settings.maxTarget}`;
+      document.querySelectorAll(".lbl-min").forEach(el => el.textContent = settings.minTarget);
+      document.querySelectorAll(".lbl-max").forEach(el => el.textContent = settings.maxTarget);
+      document.querySelectorAll(".lbl-max-plus").forEach(el => el.textContent = settings.maxTarget + 1);
+
+      const latestExam = getLatestExam();
+      const exDateFormatted = new Date(latestExam.date + "T12:00:00").toLocaleDateString("pt-BR");
+      document.getElementById("hdr-exam-date").textContent = exDateFormatted;
+      document.getElementById("hdr-exam-a1c").textContent = `A1C: ${String(latestExam.a1c).replace(".", ",")}%`;
+      document.getElementById("hdr-exam-eag").textContent = `${String(latestExam.eag).replace(".", ",")} mg/dL`;
+      document.getElementById("kpi-exam-ref").textContent = String(latestExam.eag).replace(".", ",");
+      document.getElementById("kpi-lab-short-date").textContent = exDateFormatted.slice(0, 5);
+      document.getElementById("kpi-lab-a1c").textContent = `${String(latestExam.a1c).replace(".", ",")}%`;
+      document.getElementById("legend-exam-eag").textContent = String(latestExam.eag).replace(".", ",");
+      document.getElementById("exam-count-badge").textContent = exams.length;
+
+      updateSyncUI();
+      updateDashboardKPIs();
+      renderGlucoseChart();
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.remove("translate-y-20", "opacity-0");
+      setTimeout(() => t.classList.add("translate-y-20", "opacity-0"), 3200);
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      setNowDateTime();
+      refreshAll();
+      if (settings.cloudUrl && !localStorage.getItem("gt_pro_entries")) {
+        syncFromCloud(false);
+      }
+    });
+  </script>
+</body>
+</html>
